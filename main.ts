@@ -46,6 +46,10 @@ process.stdin.on('end', () => { if (buf.length) process.stdout.write(answer(buf)
 function answer(line: string): string {
   try {
     const o = JSON.parse(line);
-    return JSON.stringify(decide(String(o.asset), Number(o.t), Number(o.close)));
+    const t = Number(o.t);
+    const close = Number(o.close);
+    // a malformed candle (no usable time or price) must never move the indicators: hold instead
+    if (!Number.isFinite(t) || !Number.isFinite(close) || close <= 0) return JSON.stringify({ action: 'hold' });
+    return JSON.stringify(decide(String(o.asset), t, close));
   } catch { return JSON.stringify({ action: 'hold' }); }
 }
