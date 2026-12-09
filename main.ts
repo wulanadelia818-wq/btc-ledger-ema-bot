@@ -3,10 +3,14 @@
 const STEP_MS = 15 * 60_000;
 const FAST = 8; // candles
 const SLOW = 32; // candles
-const BAND = 0.004; // fast must exceed slow by 0.4% to enter (covers the 0.6% round-trip fee in part)
+const BAND = 0.008; // fast must exceed slow by 0.8% to enter: the 0.6% round-trip fee makes smaller signals losing trades
 const EXIT_BAND = 0.0; // exit when fast < slow
-const STOP = 0.02; // trailing stop 2% below the best close since entry
-const BUY_PCT = 20;
+const STOP = 0.04; // trailing stop 4% below the best close since entry: tighter stops were shaken out by noise in the sweep
+const BUY_PCT = 30;
+// An entry with no filled trade takes no prize, so a bot that finds no signal must still trade once.
+const FAILSAFE_AFTER_MS = 48 * 3_600_000; // 48 hours into a 72 hour window
+let firstT = 0;
+let ordersIssued = 0;
 
 interface St { fast: number; slow: number; n: number; held: boolean; peak: number; pending: 'buy' | 'sell' | null; t: number }
 const st = new Map<string, St>();
@@ -27,7 +31,11 @@ function decide(asset: string, t: number, close: number): object {
     if (s.fast < s.slow * (1 - EXIT_BAND) || close < s.peak * (1 - STOP)) { s.pending = 'sell'; return { action: 'sell', pct: 100 }; }
     return { action: 'hold' };
   }
-  if (s.fast > s.slow * (1 + BAND) && close > s.fast) { s.pending = 'buy'; return { action: 'buy', pct: BUY_PCT }; }
+  if (firstT === 0) firstT = t;
+  const signal = s.fast > s.slow * (1 + BAND) && close > s.fast;
+  // no order at all by hour 48: take the smallest allowed position in the asset on this line, so the entry has a trade
+  const failsafe = ordersIssued === 0 && t - firstT >= FAILSAFE_AFTER_MS;
+  if (signal || failsafe) { s.pending = 'buy'; ordersIssued += 1; return { action: 'buy', pct: signal ? BUY_PCT : 20 }; }
   return { action: 'hold' };
 }
 
